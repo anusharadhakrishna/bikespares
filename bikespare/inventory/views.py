@@ -91,8 +91,13 @@ from django.shortcuts import render
 from django.db.models import Q
 
 
-def parts_list(request):
+from functools import reduce
+from operator import and_
+from django.http import JsonResponse
+from django.db.models import Q
 
+
+def parts_list(request):
     q = request.GET.get("q", "").strip()
     brand_slug = request.GET.get("brand", "").strip()
     category_slug = request.GET.get("category", "").strip()
@@ -104,30 +109,28 @@ def parts_list(request):
     )
 
     if q:
-        parts = parts.filter(
-            Q(name__icontains=q)
-            | Q(part_number__icontains=q)
-            | Q(compatible_with__icontains=q)
-            | Q(description__icontains=q)
-            | Q(brand__name__icontains=q)
-            | Q(category__name__icontains=q)
-        )
+        words = [w for w in q.lower().split() if len(w) > 1]
+        if words:
+            q_objects = []
+            for word in words:
+                q_objects.append(
+                    Q(name__icontains=word) |
+                    Q(part_number__icontains=word) |
+                    Q(compatible_with__icontains=word) |
+                    Q(description__icontains=word) |
+                    Q(brand__name__icontains=word) |
+                    Q(category__name__icontains=word)
+                )
+            parts = parts.filter(reduce(and_, q_objects))
 
     if brand_slug:
-        parts = parts.filter(
-            brand__slug=brand_slug
-        )
+        parts = parts.filter(brand__slug=brand_slug)
 
     if category_slug:
-        parts = parts.filter(
-            category__slug=category_slug
-        )
+        parts = parts.filter(category__slug=category_slug)
 
-    # 9 products per load
     paginator = Paginator(parts, 9)
-
     page_number = request.GET.get("page", 1)
-
     page_obj = paginator.get_page(page_number)
 
     context = {
@@ -141,91 +144,124 @@ def parts_list(request):
         "total_found": paginator.count,
     }
 
-    return render(
-        request,
-        "parts_list.html",
-        context
-    )
+    return render(request, "parts_list.html", context)
+
+
+def search_suggestions(request):
+    q = request.GET.get("q", "").strip()
+
+    if len(q) < 1:
+        return JsonResponse({"results": []})
+
+    words = [w for w in q.lower().split() if len(w) > 1]
+
+    if not words:
+        return JsonResponse({"results": []})
+
+    try:
+        q_objects = []
+        for word in words:
+            q_objects.append(
+                Q(name__icontains=word) |
+                Q(part_number__icontains=word) |
+                Q(brand__name__icontains=word) |
+                Q(category__name__icontains=word) |
+                Q(compatible_with__icontains=word) |
+                Q(description__icontains=word)
+            )
+
+        final_q = reduce(and_, q_objects)
+
+        parts = (
+            Part.objects
+            .filter(is_active=True)
+            .filter(final_q)
+            .select_related("brand", "category")
+            .order_by("-is_featured", "name")[:8]
+        )
+
+        results = []
+        for part in parts:
+            results.append({
+                "name": part.name,
+                "part_number": part.part_number,
+                "brand": part.brand.name if part.brand else "",
+                "category": part.category.name if part.category else "",
+                "compatible_with": part.compatible_with or "",
+                "url": part.get_absolute_url(),
+            })
+
+        return JsonResponse({"results": results})
+
+    except Exception as e:
+        # This will show the real error in the browser Network tab
+        return JsonResponse({
+            "results": [],
+            "error": str(e)
+        }, status=500)
+
 # def parts_list(request):
 
-#     q = request.GET.get(
-#         "q",
-#         ""
-#     ).strip()
-
-#     brand_slug = request.GET.get(
-#         "brand",
-#         ""
-#     ).strip()
-
-#     category_slug = request.GET.get(
-#         "category",
-#         ""
-#     ).strip()
+#     q = request.GET.get("q", "").strip()
+#     brand_slug = request.GET.get("brand", "").strip()
+#     category_slug = request.GET.get("category", "").strip()
 
 #     parts = (
 #         Part.objects
 #         .filter(is_active=True)
-#         .select_related(
-#             "brand",
-#             "category"
-#         )
+#         .select_related("brand", "category")
 #     )
 
-#     # -----------------------------------------------------
-#     # SEARCH
-#     # -----------------------------------------------------
-
 #     if q:
-
-#         parts = parts.filter(
-#             Q(name__icontains=q)
-#             |
-#             Q(part_number__icontains=q)
-#             |
-#             Q(compatible_with__icontains=q)
-#             |
-#             Q(description__icontains=q)
-#             |
-#             Q(brand__name__icontains=q)
-#             |
-#             Q(category__name__icontains=q)
-#         )
-
-#     # -----------------------------------------------------
-#     # BRAND FILTER
-#     # -----------------------------------------------------
+#         words = [w for w in q.lower().split() if len(w) > 1]
+#         if words:
+#             q_objects = []
+#             for word in words:
+#                 q_objects.append(
+#                     Q(name__icontains=word) |
+#                     Q(part_number__icontains=word) |
+#                     Q(compatible_with__icontains=word) |
+#                     Q(description__icontains=word) |
+#                     Q(brand__name__icontains=word) |
+#                     Q(category__name__icontains=word)
+#                 )
+#             parts = parts.filter(reduce(and_, q_objects))
+#     # if q:
+#     #     parts = parts.filter(
+#     #         Q(name__icontains=q)
+#     #         | Q(part_number__icontains=q)
+#     #         | Q(compatible_with__icontains=q)
+#     #         | Q(description__icontains=q)
+#     #         | Q(brand__name__icontains=q)
+#     #         | Q(category__name__icontains=q)
+#     #     )
 
 #     if brand_slug:
-
 #         parts = parts.filter(
 #             brand__slug=brand_slug
 #         )
 
-#     # -----------------------------------------------------
-#     # CATEGORY FILTER
-#     # -----------------------------------------------------
-
 #     if category_slug:
-
 #         parts = parts.filter(
 #             category__slug=category_slug
 #         )
 
+#     # 9 products per load
+#     paginator = Paginator(parts, 9)
+
+#     page_number = request.GET.get("page", 1)
+
+#     page_obj = paginator.get_page(page_number)
+
 #     context = {
-#         "parts": parts,
-
+#         "parts": page_obj,
+#         "page_obj": page_obj,
 #         "brands": Brand.objects.all(),
-
 #         "categories": Category.objects.all(),
-
 #         "search_q": q,
-
 #         "selected_brand": brand_slug,
-
 #         "selected_category": category_slug,
-
-#         "total_found": parts.count(),
+#         "total_found": paginator.count,
 #     }
 
 #     return render(
@@ -233,89 +269,8 @@ def parts_list(request):
 #         "parts_list.html",
 #         context
 #     )
-
-
-# =========================================================
-# ENQUIRY
-# =========================================================
-
-# def enquiry(request):
-
-#     if request.method == "POST":
-
-#         form = EnquiryForm(
-#             request.POST
-#         )
-
-#         if form.is_valid():
-
-#             form.save()
-
-#             messages.success(
-#                 request,
-#                 "Enquiry sent successfully. We’ll get back to you soon."
-#             )
-
-#             return redirect(
-#                 "parts:enquiry_success"
-#             )
-
-#     else:
-
-#         form = EnquiryForm()
-
-#     # -----------------------------------------------------
-#     # IF VALIDATION FAILS
-#     # -----------------------------------------------------
-
-#     featured_parts = (
-#         Part.objects
-#         .filter(
-#             is_active=True,
-#             is_featured=True
-#         )
-#         .select_related(
-#             "brand",
-#             "category"
-#         )[:6]
-#     )
-
-#     if featured_parts.count() < 6:
-
-#         featured_ids = featured_parts.values_list(
-#             "id",
-#             flat=True
-#         )
-
-#         remaining_parts = (
-#             Part.objects
-#             .filter(is_active=True)
-#             .exclude(id__in=featured_ids)
-#             .select_related(
-#                 "brand",
-#                 "category"
-#             )
-#         )
-
-#         featured_parts = list(featured_parts) + list(
-#             remaining_parts[:6 - len(featured_parts)]
-#         )
-
-#     context = {
-#         "featured_parts": featured_parts,
-
-#         "brands": Brand.objects.all(),
-
-#         "categories": Category.objects.all(),
-
-#         "enquiry_form": form,
-#     }
-
-#     return render(
-#         request,
-#         "home.html",
-#         context
-#     )
+    
+ 
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.db.models import Q
@@ -406,43 +361,6 @@ def enquiry_success(request):
     )
 
 
-# =========================================================
-# PART DETAIL
-# =========================================================
-# def part_detail(request, part_number):
-#     part = get_object_or_404(
-#         Part.objects.select_related(
-#             "brand",
-#             "category"
-#         ),
-#         part_number=part_number,
-#         is_active=True
-#     )
-
-#     # Related products:
-#     # Same category OR same brand
-#     related_parts = (
-#         Part.objects
-#         .filter(is_active=True)
-#         .filter(
-#             Q(category=part.category) |
-#             Q(brand=part.brand)
-#         )
-#         .exclude(id=part.id)
-#         .select_related("brand", "category")
-#         .order_by("-is_featured", "name")[:4]
-#     )
-
-#     return render(
-#         request,
-#         "detail.html",
-#         {
-#             "part": part,
-#             "related_parts": related_parts,
-#         }
-#     )
-
-
 from django.shortcuts import get_object_or_404, render
 
 from inventory.models import Part
@@ -490,109 +408,93 @@ def part_detail(request, part_number):
     
     
     
-from django.http import JsonResponse
-    
-# =========================================================
-# SEARCH SUGGESTIONS
-# =========================================================
+# from django.http import JsonResponse
+
+
+# from django.http import JsonResponse
+# from django.db.models import Q
+# from functools import reduce
+# from operator import and_
 
 # def search_suggestions(request):
-
-#     q = request.GET.get(
-#         "q",
-#         ""
-#     ).strip()
+#     q = request.GET.get("q", "").strip()
 
 #     if len(q) < 1:
+#         return JsonResponse({"results": []})
 
-#         return JsonResponse(
-#             {
-#                 "results": []
-#             }
+#     # Split spoken/typed text into words
+#     words = [w for w in q.lower().split() if len(w) > 1]
+
+#     if not words:
+#         return JsonResponse({"results": []})
+
+#     # Every word must appear somewhere (name, brand, part number, etc.)
+#     q_objects = []
+#     for word in words:
+#         q_objects.append(
+#             Q(name__icontains=word) |
+#             Q(part_number__icontains=word) |
+#             Q(brand__name__icontains=word) |
+#             Q(category__name__icontains=word) |
+#             Q(compatible_with__icontains=word)
 #         )
 
+#     final_q = reduce(and_, q_objects)
 
 #     parts = (
 #         Part.objects
-#         .filter(
-#             is_active=True
-#         )
-#         .filter(
-#             Q(name__icontains=q)
-#             |
-#             Q(part_number__icontains=q)
-#             |
-#             Q(brand__name__icontains=q)
-#             |
-#             Q(category__name__icontains=q)
-#             |
-#             Q(compatible_with__icontains=q)
-#         )
-#         .select_related(
-#             "brand",
-#             "category"
-#         )[:8]
+#         .filter(is_active=True)
+#         .filter(final_q)
+#         .select_related("brand", "category")
+#         .order_by("-is_featured", "name")[:6]
 #     )
 
+#     results = []
+#     for part in parts:
+#         results.append({
+#             "name": part.name,
+#             "part_number": part.part_number,
+#             "brand": part.brand.name if part.brand else "",
+#             "category": part.category.name if part.category else "",
+#             "compatible_with": part.compatible_with or "",
+#             "url": part.get_absolute_url(),
+#         })
+
+#     return JsonResponse({"results": results})
+    
+# def search_suggestions(request):
+#     q = request.GET.get("q", "").strip()
+
+#     if len(q) < 1:
+#         return JsonResponse({"results": []})
+
+#     parts = (
+#         Part.objects
+#         .filter(is_active=True)
+#         .filter(
+#             Q(name__icontains=q)
+#             | Q(part_number__icontains=q)
+#             | Q(brand__name__icontains=q)
+#             | Q(category__name__icontains=q)
+#             | Q(compatible_with__icontains=q)
+#         )
+#         .select_related("brand", "category")[:6]   # ← 6 results
+#     )
 
 #     results = []
 
 #     for part in parts:
-
 #         results.append({
-
 #             "name": part.name,
-
 #             "part_number": part.part_number,
-
 #             "brand": part.brand.name,
-
 #             "category": part.category.name,
-
+#             "compatible_with": part.compatible_with,
 #             "url": part.get_absolute_url(),
-
 #         })
 
-
-#     return JsonResponse(
-#         {
-#             "results": results
-#         }
-#     )
-
-def search_suggestions(request):
-    q = request.GET.get("q", "").strip()
-
-    if len(q) < 1:
-        return JsonResponse({"results": []})
-
-    parts = (
-        Part.objects
-        .filter(is_active=True)
-        .filter(
-            Q(name__icontains=q)
-            | Q(part_number__icontains=q)
-            | Q(brand__name__icontains=q)
-            | Q(category__name__icontains=q)
-            | Q(compatible_with__icontains=q)
-        )
-        .select_related("brand", "category")[:6]   # ← 6 results
-    )
-
-    results = []
-
-    for part in parts:
-        results.append({
-            "name": part.name,
-            "part_number": part.part_number,
-            "brand": part.brand.name,
-            "category": part.category.name,
-            "compatible_with": part.compatible_with,
-            "url": part.get_absolute_url(),
-        })
-
-    return JsonResponse({
-        "results": results
-    })
+#     return JsonResponse({
+#         "results": results
+#     })
     
    
