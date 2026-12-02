@@ -206,24 +206,54 @@ from openpyxl import load_workbook
 
 from inventory.models import Part, Brand, Category
 
+# def clean_part_number(value):
+#     if value is None:
+#         return ""
+
+#     # Excel numeric value: 2.0 -> "2"
+#     if isinstance(value, float):
+#         if value.is_integer():
+#             return str(int(value))
+#         return str(value).strip()
+
+#     # Integer
+#     if isinstance(value, int):
+#         return str(value)
+
+#     # Text
+#     value = str(value).strip()
+
+#     # Text value like "2.0" -> "2"
+#     try:
+#         decimal_value = Decimal(value)
+
+#         if decimal_value == decimal_value.to_integral_value():
+#             return str(int(decimal_value))
+
+#     except (InvalidOperation, ValueError):
+#         pass
+
+#     return value
+
+
 def clean_part_number(value):
     if value is None:
         return ""
 
-    # Excel numeric value: 2.0 -> "2"
+    # Integer: 4 -> "4"
+    if isinstance(value, int):
+        return str(value)
+
+    # Float: 4.0 -> "4"
     if isinstance(value, float):
         if value.is_integer():
             return str(int(value))
         return str(value).strip()
 
-    # Integer
-    if isinstance(value, int):
-        return str(value)
-
-    # Text
+    # Convert other values to string
     value = str(value).strip()
 
-    # Text value like "2.0" -> "2"
+    # Convert "4.0" -> "4"
     try:
         decimal_value = Decimal(value)
 
@@ -233,7 +263,10 @@ def clean_part_number(value):
     except (InvalidOperation, ValueError):
         pass
 
+    # Preserve "4-1", "4-2", "7-1" exactly
     return value
+
+
 import os
 from decimal import Decimal, InvalidOperation
 
