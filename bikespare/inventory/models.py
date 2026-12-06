@@ -65,7 +65,9 @@ class Part(models.Model):
 
     compatible_with = models.CharField(
         max_length=200,
-        help_text="e.g. Honda Activa / Yamaha FZ"
+        help_text="e.g. Honda Activa / Yamaha FZ",
+        null=True,
+        blank=True
     )
 
     quantity = models.PositiveIntegerField(
